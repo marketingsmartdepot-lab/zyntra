@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { permissoesDeAgora } from "@/lib/permissoes";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import {
@@ -148,6 +149,14 @@ export async function Contas({ falha, ml }: { falha?: string; ml?: string }) {
                     <div className="mt-[2px] font-mono text-[11px] text-suave">
                       {c.ref_externa}
                     </div>
+                  )}
+                  {c.canais?.nome?.startsWith("Mercado Livre") && (
+                    <Link
+                      href={`/integracao/importacao/${c.id}`}
+                      className="mt-1 inline-block whitespace-nowrap text-[11.5px] text-suave underline"
+                    >
+                      Importação de anúncios
+                    </Link>
                   )}
                 </Celula>
                 <Celula>{c.canais?.nome ?? "—"}</Celula>
