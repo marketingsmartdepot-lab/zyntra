@@ -55,18 +55,21 @@ export default async function PaginaPainel({
   const periodo = resolver(filtro);
   const escolhidas = (textoContas ?? "").split(",").map((s) => s.trim()).filter((s) => /^[0-9a-f-]{36}$/i.test(s));
 
-  const [{ data: bruto, error }, { data: contasBrutas }, { data: bancada }] = await Promise.all([
-    supabase.rpc("painel_dados", {
-      p_de: periodo.de,
-      p_ate: periodo.ate,
-      p_contas: escolhidas,
-      p_excluir: periodo.excluir,
-    }),
+  const argumentos = {
+    p_de: periodo.de,
+    p_ate: periodo.ate,
+    p_contas: escolhidas,
+    p_excluir: periodo.excluir,
+  };
+  const [{ data: bruto, error }, { data: enviadosBruto }, { data: contasBrutas }, { data: bancada }] = await Promise.all([
+    supabase.rpc("painel_dados", argumentos),
+    supabase.rpc("painel_enviados", argumentos),
     supabase.from("contas").select("id, apelido, canais ( nome )").order("apelido"),
     supabase.from("painel_bancada").select("*").maybeSingle(),
   ]);
 
   const d = bruto as Dados | null;
+  const enviados = (enviadosBruto as { enviados: number; enviados_antes: number } | null) ?? { enviados: 0, enviados_antes: 0 };
   const contas: ContaDoFiltro[] = ((contasBrutas ?? []) as unknown as { id: string; apelido: string; canais: { nome: string } | null }[]).map((c) => ({
     id: c.id,
     rotulo: `${c.canais?.nome ?? "Canal"} - ${c.apelido}`,
@@ -175,13 +178,15 @@ export default async function PaginaPainel({
             extra={`${numero(r.unidades)} ${r.unidades === 1 ? "unidade" : "unidades"}`}
           />
           {veValores && <Numero rotulo="Ticket médio" valor={moeda(ticket)} agora={ticket} antes={ticketAntes} cmp={cmp} />}
+          {/* Era "Pedidos conferidos", mas a conferência ainda é feita na
+              Lexos e a bancada do ZYNTRA contava zero. */}
           <Numero
-            rotulo="Pedidos conferidos"
-            valor={numero(d?.conferidos ?? 0)}
-            agora={d?.conferidos ?? 0}
-            antes={d?.conferidos_antes ?? 0}
+            rotulo="Pedidos enviados"
+            valor={numero(enviados.enviados)}
+            agora={enviados.enviados}
+            antes={enviados.enviados_antes}
             cmp={cmp}
-            extra="bipados na bancada no período"
+            extra="saíram do galpão no período"
           />
         </div>
 
