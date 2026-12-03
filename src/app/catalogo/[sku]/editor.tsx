@@ -20,6 +20,7 @@ const MOTIVO: Record<string, string> = {
   ok: "feito",
   guardado_ate_acabar_a_promocao: "o anúncio está em promoção; o preço cheio novo ficou guardado e vai quando a promoção acabar",
   preco_invalido: "preço inválido",
+  escrita_desligada: "escrita no ML desligada enquanto a Lexos estiver ativa",
   sem_permissao: "seu perfil não pode mexer no catálogo",
 };
 const PARTE: Record<string, string> = {
@@ -75,8 +76,10 @@ export function EditorAnuncio({
   podeMexer,
   fechar,
   rascunho = false,
+  escritaLigada,
 }: {
   rascunho?: boolean;
+  escritaLigada: boolean;
   skuId: string;
   anuncioId: string;
   conta: string;
@@ -189,6 +192,10 @@ export function EditorAnuncio({
   }
 
   const i = PASSOS.findIndex(([p]) => p === passo);
+  // Com a escrita desligada, num anúncio publicado só "o que o ZYNTRA pode
+  // alterar" se salva — o resto iria ao ML.
+  const vaiAoML = !rascunho && Object.keys(mudancas.ml).some((k) => k !== "sincronia");
+  const bloqueado = !escritaLigada && vaiAoML;
   const travado = !podeMexer;
 
   return (
@@ -408,10 +415,11 @@ export function EditorAnuncio({
         <div className="flex flex-wrap gap-[9px] border-t border-linha-suave bg-fundo px-[18px] py-[14px]">
           <button type="button" className={BTN} onClick={fechar}>Cancelar</button>
           <div className="ml-auto flex flex-wrap items-center gap-[9px]">
-            {mudancas.n > 0 && <span className="text-[11.5px] text-suave">{mudancas.n} {mudancas.n === 1 ? "mudança" : "mudanças"}</span>}
+            {bloqueado && <span className="text-[11.5px] font-semibold text-atencao">Escrita no ML desligada enquanto a Lexos estiver ativa</span>}
+            {mudancas.n > 0 && !bloqueado && <span className="text-[11.5px] text-suave">{mudancas.n} {mudancas.n === 1 ? "mudança" : "mudanças"}</span>}
             <button type="button" className={BTN} disabled={i === 0} onClick={() => setPasso(PASSOS[i - 1][0])}>‹ Voltar</button>
             <button type="button" className={BTN} disabled={i === PASSOS.length - 1} onClick={() => setPasso(PASSOS[i + 1][0])}>Avançar ›</button>
-            <button type="button" className={BTN_CHEIO} disabled={!podeMexer || salvando || !item || mudancas.n === 0} onClick={salvar}>
+            <button type="button" className={BTN_CHEIO} disabled={!podeMexer || salvando || !item || mudancas.n === 0 || bloqueado} onClick={salvar}>
               {salvando ? "Salvando…" : "Salvar"}
             </button>
           </div>

@@ -128,6 +128,7 @@ export default async function PaginaDoProduto({
     conta: apelido.get(r.conta_id) ?? "conta",
   }));
   const { data: capaData } = await supabase.from("skus").select("foto_url").eq("id", sku).maybeSingle();
+  const { data: ligada } = await supabase.rpc("escrita_ml_ligada");
 
   const ean = ((codigos ?? []) as { codigo: string }[])[0]?.codigo ?? null;
   const podeMexer = pode.has("mexer_catalogo");
@@ -148,6 +149,7 @@ export default async function PaginaDoProduto({
             valoresDoProduto={valores}
             rascunhos={rascunhos}
             contas={[...apelido.entries()].map(([id, a]) => ({ id, apelido: a }))}
+            escritaLigada={ligada === true}
             capa={(capaData as { foto_url: string | null } | null)?.foto_url ?? null}
             categoria={p.categoria_ml_id ? (caminhos.get(p.categoria_ml_id) ?? []).join(" > ") : null}
           />}

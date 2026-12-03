@@ -185,6 +185,7 @@ const MOTIVOS_ANUNCIO: Record<string, string> = {
   nenhum_anuncio: "Marque ao menos um anúncio.",
   sem_conexao: "a conta não está conectada",
   precisa_reconectar: "a conta precisa ser reconectada na Integração",
+  escrita_desligada: "escrita no ML desligada enquanto a Lexos estiver ativa",
 };
 
 /** Pausar, ativar, excluir (finalizar) ou atualizar, nos anúncios marcados. */

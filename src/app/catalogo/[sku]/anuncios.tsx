@@ -90,7 +90,9 @@ export function Anuncios({
   contas,
   capa,
   categoria,
+  escritaLigada,
 }: {
+  escritaLigada: boolean;
   skuId: string;
   codigo: string;
   linhas: LinhaAnuncio[];
@@ -116,6 +118,8 @@ export function Anuncios({
   const mlMarcados = [...marcados].filter((i) => !idsRasc.has(i));
   const rascMarcados = [...marcados].filter((i) => idsRasc.has(i));
   const total = linhas.length + rascunhos.length;
+  const desligada = !escritaLigada;
+  const DESLIGADA = "Escrita no Mercado Livre desligada enquanto a Lexos estiver ativa.";
   const todos = total > 0 && marcados.size === total;
 
   function marcar(id: string) {
@@ -175,33 +179,50 @@ export function Anuncios({
 
   return (
     <>
+      {desligada && (
+        <div className={FAIXA_ATENCAO}>
+          <b>Escrita no Mercado Livre desligada enquanto a Lexos estiver ativa.</b> Funcionam: Atualizar, abrir o editar, criar e ajustar rascunhos, Conferir no ML, Desvincular e &quot;O que o ZYNTRA pode alterar&quot;. Ficam travados até ligar: Publicar, Pausar, Ativar, Excluir anúncio e o Salvar de mudanças no ML.
+        </div>
+      )}
       {varredura && <div className="border-b border-[#c4d7e0] bg-[#e7eff3] px-5 py-[11px] text-[12.5px] text-[#17424f]">{varredura}</div>}
       <div className="flex flex-wrap items-center gap-2 border-b border-linha bg-superficie px-5 py-[10px]">
         <button type="button" className={BTN} disabled={!podeMexer || trabalhando} onClick={() => setAdicionar(true)}>+ Adicionar</button>
         <button type="button" className={BTN} disabled={!podeMexer || trabalhando || !linhas.length} onClick={() => rodar("atualizar")} title="Lê de novo no ML os marcados, ou todos se nenhum estiver marcado">
           Atualizar
         </button>
-        <button type="button" className={BTN_CHEIO} disabled={!podeMexer || trabalhando || !rascMarcados.length} onClick={() => setPergunta("publicar")} title="Publica os rascunhos marcados">
+        <button type="button" className={BTN_CHEIO} disabled={!podeMexer || trabalhando || !rascMarcados.length} onClick={() => setPergunta("publicar")} title={desligada ? `${DESLIGADA} Dá para Conferir no ML.` : "Publica os rascunhos marcados"}>
           Publicar
         </button>
-        <button type="button" className={BTN} disabled={!podeMexer || trabalhando || !mlMarcados.length} onClick={() => setPergunta("pausar")}>Pausar</button>
-        <button type="button" className={BTN} disabled={!podeMexer || trabalhando || !mlMarcados.length} onClick={() => setPergunta("ativar")}>Ativar</button>
+        <button type="button" className={BTN} disabled={desligada || !podeMexer || trabalhando || !mlMarcados.length} title={desligada ? DESLIGADA : undefined} onClick={() => setPergunta("pausar")}>Pausar</button>
+        <button type="button" className={BTN} disabled={desligada || !podeMexer || trabalhando || !mlMarcados.length} title={desligada ? DESLIGADA : undefined} onClick={() => setPergunta("ativar")}>Ativar</button>
         <button type="button" className={BTN} disabled={!podeMexer || trabalhando || !mlMarcados.length} onClick={() => setPergunta("desvincular")}>Desvincular</button>
-        <button type="button" className={BTN} disabled={!podeMexer || trabalhando || !marcados.size} onClick={() => setPergunta("excluir")}>Excluir</button>
+        <button
+          type="button"
+          className={BTN}
+          disabled={!podeMexer || trabalhando || !marcados.size || (desligada && mlMarcados.length > 0)}
+          title={desligada ? "Com a escrita desligada, Excluir só apaga rascunhos." : undefined}
+          onClick={() => setPergunta("excluir")}
+        >
+          Excluir
+        </button>
         <span className="ml-auto text-[11.5px] text-suave">
           {trabalhando ? "Falando com o Mercado Livre…" : marcados.size ? `${marcados.size} marcado${marcados.size === 1 ? "" : "s"}` : ""}
         </span>
       </div>
       {pergunta && (
         <div className={FAIXA_ATENCAO}>
-          {PERGUNTA[pergunta](mlMarcados.length, rascMarcados.length)}
+          {desligada && pergunta === "publicar"
+            ? `${DESLIGADA} Dá para conferir no ML se ${rascMarcados.length === 1 ? "o rascunho está pronto" : "os rascunhos estão prontos"} — o ML checa tudo e nada é publicado.`
+            : PERGUNTA[pergunta](mlMarcados.length, rascMarcados.length)}
           <div className="mt-2 flex flex-wrap gap-2">
             {pergunta === "publicar" && (
               <button type="button" className={BTN} onClick={() => rodar("conferir")}>Conferir no ML (não publica)</button>
             )}
-            <button type="button" className={`${BTN} ${pergunta === "excluir" ? "!border-critico-linha !text-critico" : ""}`} onClick={() => rodar(pergunta)}>
-              Sim, {pergunta}
-            </button>
+            {!(desligada && pergunta === "publicar") && (
+              <button type="button" className={`${BTN} ${pergunta === "excluir" ? "!border-critico-linha !text-critico" : ""}`} onClick={() => rodar(pergunta)}>
+                Sim, {pergunta}
+              </button>
+            )}
             <button type="button" className={BTN} onClick={() => setPergunta(null)}>Não</button>
           </div>
         </div>
@@ -423,6 +444,7 @@ export function Anuncios({
           valoresDoProduto={valoresDoProduto}
           podeMexer={podeMexer}
           rascunho={editando.rascunho}
+          escritaLigada={escritaLigada}
           fechar={() => setEditando(null)}
         />
       )}
