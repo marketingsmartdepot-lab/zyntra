@@ -150,3 +150,91 @@ export async function fecharContagem(inventarioId: string) {
     `/estoque?aba=contagem&fechada=${r.ajustes}_${r.vaos}_${r.skus_completos}_${r.skus_incompletos}`,
   );
 }
+
+/* ======================================================================
+ * Lançamento à mão, planilha e ficha do produto — como no Bling.
+ * ====================================================================== */
+
+/**
+ * O "Incluir lançamento" do cubinho: Entrada, Saída ou Balanço.
+ *
+ * Volta para o estoque do produto com o resultado na URL. Balanço que bate
+ * com o saldo volta como "sem diferença" — não é erro, é a contagem
+ * confirmando o que já estava.
+ */
+export async function lancarNoEstoque(skuId: string, formData: FormData) {
+  const tipo = String(formData.get("tipo") ?? "");
+  const quantidade = Number(String(formData.get("quantidade") ?? "").trim());
+  const observacao = String(formData.get("observacao") ?? "");
+  const volta = (extra: string) => redirect(`/estoque/${skuId}/lancamentos?${extra}`);
+
+  if (!Number.isInteger(quantidade)) volta("falha=quantidade_invalida");
+
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("lancar_no_estoque", {
+    p_sku_id: skuId,
+    p_tipo: tipo,
+    p_quantidade: quantidade,
+    p_observacao: observacao,
+  });
+
+  if (error) volta(`falha=${encodeURIComponent(`erro:${error.message}`)}`);
+  const r = Array.isArray(data) ? data[0] : data;
+  revalidatePath("/estoque");
+  revalidatePath(`/estoque/${skuId}/lancamentos`);
+  if (!r?.ok) volta(`falha=${r?.motivo ?? "erro"}&aberto=1`);
+  volta(`feito=${r.motivo}&lancado=${r.lancado}&saldo=${r.saldo}`);
+}
+
+/** Descrição e itens por caixa, na ficha do produto. */
+export async function atualizarProduto(skuId: string, formData: FormData) {
+  const descricao = String(formData.get("descricao") ?? "");
+  const itensTexto = String(formData.get("itens_por_caixa") ?? "").trim();
+  const itens = itensTexto === "" ? null : Number(itensTexto);
+  const volta = (extra: string) => redirect(`/estoque/${skuId}?${extra}`);
+
+  if (itens !== null && !Number.isInteger(itens)) volta("falha=itens_por_caixa_invalido");
+
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("atualizar_produto_no_estoque", {
+    p_sku_id: skuId,
+    p_descricao: descricao,
+    p_itens_por_caixa: itens,
+  });
+  if (error) volta(`falha=${encodeURIComponent(`erro:${error.message}`)}`);
+  const r = Array.isArray(data) ? data[0] : data;
+  revalidatePath(`/estoque/${skuId}`);
+  revalidatePath("/estoque");
+  if (!r?.ok) volta(`falha=${r?.motivo ?? "erro"}`);
+  volta("salvo=1");
+}
+
+/** Mais um código de barras para o produto. */
+export async function adicionarCodigo(skuId: string, formData: FormData) {
+  const codigo = String(formData.get("codigo") ?? "").trim();
+  const volta = (extra: string) => redirect(`/estoque/${skuId}?${extra}`);
+
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("adicionar_codigo_de_barras", {
+    p_sku_id: skuId,
+    p_codigo: codigo,
+  });
+  if (error) volta(`falha=${encodeURIComponent(`erro:${error.message}`)}`);
+  const r = Array.isArray(data) ? data[0] : data;
+  revalidatePath(`/estoque/${skuId}`);
+  if (!r?.ok) {
+    volta(`falha=${r?.motivo ?? "erro"}${r?.outro_produto ? `&outro=${encodeURIComponent(r.outro_produto)}` : ""}&lido=${encodeURIComponent(codigo)}`);
+  }
+  volta("codigo=adicionado");
+}
+
+/** Tira um código de barras. O principal que sai é substituído pelo mais antigo. */
+export async function removerCodigo(skuId: string, codigoId: string) {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("remover_codigo_de_barras", { p_id: codigoId });
+  if (error) redirect(`/estoque/${skuId}?falha=${encodeURIComponent(`erro:${error.message}`)}`);
+  const r = Array.isArray(data) ? data[0] : data;
+  revalidatePath(`/estoque/${skuId}`);
+  if (!r?.ok) redirect(`/estoque/${skuId}?falha=${r?.motivo ?? "erro"}`);
+  redirect(`/estoque/${skuId}?codigo=removido`);
+}

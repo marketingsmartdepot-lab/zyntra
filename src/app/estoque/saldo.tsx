@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { criarClienteServidor } from "@/lib/supabase/server";
+import { Foto } from "./foto";
 
 /**
  * Sessenta por página, igual ao Catálogo.
@@ -17,6 +18,8 @@ type LinhaSaldo = {
   movimentos: number;
   ultimo_movimento: string | null;
   posicoes: string[] | null;
+  foto?: string | null;
+  ean?: string | null;
 };
 
 /**
@@ -31,12 +34,12 @@ type LinhaSaldo = {
  */
 export async function Saldo({
   busca,
-  sku,
   pagina,
+  podeLancar,
 }: {
   busca?: string;
-  sku?: string;
   pagina?: string;
+  podeLancar?: boolean;
 }) {
   const supabase = await criarClienteServidor();
   const termo = (busca ?? "").trim();
@@ -74,6 +77,22 @@ export async function Saldo({
   );
 
   const linhas = (data ?? []) as LinhaSaldo[];
+
+  // A foto e o código de barras principal não estão na view do saldo: vêm do
+  // produto, só para as 60 linhas desta página.
+  const ids = linhas.map((l) => l.sku_id);
+  if (ids.length) {
+    const [{ data: fotos }, { data: eans }] = await Promise.all([
+      supabase.from("skus").select("id, foto_url").in("id", ids),
+      supabase.from("sku_codigos_barras").select("sku_id, codigo").in("sku_id", ids).eq("principal", true),
+    ]);
+    const foto = new Map((fotos ?? []).map((f) => [f.id as string, f.foto_url as string | null]));
+    const ean = new Map((eans ?? []).map((e) => [e.sku_id as string, e.codigo as string]));
+    for (const l of linhas) {
+      l.foto = foto.get(l.sku_id) ?? null;
+      l.ean = ean.get(l.sku_id) ?? null;
+    }
+  }
   const total = count ?? linhas.length;
   const ultima = n * POR_PAGINA >= total;
 
@@ -81,7 +100,6 @@ export async function Saldo({
     const q = new URLSearchParams();
     const base: Record<string, string | undefined> = {
       busca: termo || undefined,
-      sku: sku || undefined,
       pagina: undefined,
       ...mudanca,
     };
@@ -114,33 +132,51 @@ export async function Saldo({
         <span className="ml-auto text-[12px] tabular-nums text-suave">
           {total.toLocaleString("pt-BR")} {total === 1 ? "SKU" : "SKUs"}
         </span>
+        {podeLancar && (
+          <>
+            <Link href="/estoque/planilha" className="rounded-lg border border-linha px-4 py-[8px] text-[12.5px] font-semibold text-tinta">
+              Importar planilha de estoque
+            </Link>
+            <Link href="/estoque/novo" className="rounded-lg bg-tinta px-4 py-[8px] text-[12.5px] font-semibold text-superficie">
+              + Novo produto
+            </Link>
+          </>
+        )}
       </form>
-
-      {sku && <Historico skuId={sku} />}
 
       <div className="overflow-x-auto">
         <table className="w-full border-collapse">
           <thead>
             <tr>
-              <Cab largura="118px">SKU</Cab>
+              <Cab largura="76px">Foto</Cab>
+              <Cab largura="150px">SKU</Cab>
               <Cab>Produto</Cab>
               <Cab largura="150px">Posições</Cab>
               <Cab largura="110px" direita>
                 Em estoque
               </Cab>
               <Cab largura="128px">Último movimento</Cab>
+              <Cab largura="64px" direita>
+                Lançar
+              </Cab>
             </tr>
           </thead>
           <tbody>
             {linhas.map((l) => (
               <tr key={l.sku_id} className="hover:bg-fundo">
                 <Cel>
+                  <Foto src={l.foto ?? null} />
+                </Cel>
+                <Cel>
                   <Link
-                    href={href({ sku: l.sku_id, pagina: String(n) })}
+                    href={`/estoque/${l.sku_id}`}
                     className="font-mono text-[12.5px] font-medium text-tinta underline decoration-linha underline-offset-[3px] hover:decoration-tinta"
                   >
                     {l.codigo}
                   </Link>
+                  <span className={`mt-[3px] block font-mono text-[11px] ${l.ean ? "text-suave" : "font-semibold text-critico"}`}>
+                    {l.ean ?? "sem código de barras"}
+                  </span>
                 </Cel>
                 <Cel>
                   <span className="block text-[13px] leading-snug">{l.descricao}</span>
@@ -191,6 +227,19 @@ export async function Saldo({
                         })
                       : "—"}
                   </span>
+                </Cel>
+                <Cel direita>
+                  {/* O cubinho do Bling: abre o estoque do produto, onde se lança. */}
+                  <Link
+                    href={`/estoque/${l.sku_id}/lancamentos`}
+                    title="Lançar estoque"
+                    aria-label={`Lançar estoque de ${l.codigo}`}
+                    className={`inline-block ${l.em_estoque > 0 ? "text-ok" : "text-critico"}`}
+                  >
+                    <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
+                      <path d="M12 2 3 6.5v11L12 22l9-4.5v-11L12 2Zm0 2.2 6.6 3.3L12 10.8 5.4 7.5 12 4.2ZM5 9.1l6 3v7.6l-6-3V9.1Zm8 10.6v-7.6l6-3v7.6l-6 3Z" />
+                    </svg>
+                  </Link>
                 </Cel>
               </tr>
             ))}
@@ -247,7 +296,7 @@ export async function Saldo({
  * atualizada, essa pergunta não tem resposta; com movimentos, a resposta é
  * esta tabela.
  */
-async function Historico({ skuId }: { skuId: string }) {
+export async function Historico({ skuId, semFechar }: { skuId: string; semFechar?: boolean }) {
   const supabase = await criarClienteServidor();
 
   const [{ data: sku }, { data: movs }] = await Promise.all([
@@ -276,7 +325,8 @@ async function Historico({ skuId }: { skuId: string }) {
 
   if (!s) return null;
 
-  let acumulado = 0;
+  // O saldo de cada linha é a soma até ela — calculado antes de desenhar.
+  const acumulados = linhas.reduce<number[]>((a, m) => [...a, (a.at(-1) ?? 0) + m.quantidade], []);
 
   return (
     <section className="border-b border-linha bg-fundo px-5 py-4">
@@ -285,9 +335,11 @@ async function Historico({ skuId }: { skuId: string }) {
           <span className="font-mono">{s.codigo}</span>{" "}
           <span className="font-normal text-suave">· {s.descricao}</span>
         </h2>
-        <Link href="/estoque" className="text-[12px] text-suave underline">
-          fechar
-        </Link>
+        {!semFechar && (
+          <Link href="/estoque" className="text-[12px] text-suave underline">
+            fechar
+          </Link>
+        )}
       </div>
 
       {linhas.length === 0 ? (
@@ -313,8 +365,7 @@ async function Historico({ skuId }: { skuId: string }) {
               </tr>
             </thead>
             <tbody>
-              {linhas.map((m) => {
-                acumulado += m.quantidade;
+              {linhas.map((m, i) => {
                 return (
                   <tr key={m.id}>
                     <Cel>
@@ -355,7 +406,7 @@ async function Historico({ skuId }: { skuId: string }) {
                       </span>
                     </Cel>
                     <Cel direita>
-                      <span className="font-mono text-[12.5px] tabular-nums">{acumulado}</span>
+                      <span className="font-mono text-[12.5px] tabular-nums">{acumulados[i]}</span>
                     </Cel>
                   </tr>
                 );
