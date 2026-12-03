@@ -133,7 +133,7 @@ export default async function PaginaDoProduto({
         valoresIniciais={valores}
         abaInicial={abaInicial}
         imagens={<Imagens skuId={p.id} padrao={(padrao ?? []) as Imagem[]} proprias={listaProprias} contas={contasFotos} podeMexer={podeMexer} />}
-        anuncios={<Anuncios codigo={p.codigo} linhas={linhas} varredura={aviso} />}
+        anuncios={<Anuncios skuId={p.id} codigo={p.codigo} linhas={linhas} varredura={aviso} podeMexer={podeMexer} valoresDoProduto={valores} />}
       />
     </Casca>
   );

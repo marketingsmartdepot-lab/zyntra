@@ -171,3 +171,93 @@ export async function voltarFotosPadrao(skuId: string, contaId: string | null, a
 export async function mandarFotosParaTodas(skuId: string) {
   return chamar(skuId, "mandar_fotos_para_todas", { p_sku_id: skuId });
 }
+
+// ------------------------------------------------------------ anúncios no ML
+
+export type ResultadoAnuncio = { anuncio_id: string | null; ok: boolean; motivo: string; status_novo: string | null };
+
+const MOTIVOS_ANUNCIO: Record<string, string> = {
+  sem_permissao: "Seu perfil não pode mexer no catálogo.",
+  ja_estava: "já estava assim",
+  finalizado_nao_muda: "está finalizado; o ML não deixa pausar nem ativar",
+  anuncio_desconhecido: "anúncio que o ZYNTRA não conhece",
+  mais_de_50: "Marque no máximo 50 anúncios por vez.",
+  nenhum_anuncio: "Marque ao menos um anúncio.",
+  sem_conexao: "a conta não está conectada",
+  precisa_reconectar: "a conta precisa ser reconectada na Integração",
+};
+
+/** Pausar, ativar, excluir (finalizar) ou atualizar, nos anúncios marcados. */
+export async function agirEmAnuncios(
+  skuId: string,
+  ids: string[],
+  acao: "pausar" | "ativar" | "excluir" | "atualizar",
+): Promise<ResultadoAnuncio[]> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("agir_em_anuncios", { p_anuncios: ids, p_acao: acao });
+  revalidatePath(`/catalogo/${skuId}`);
+  if (error) return [{ anuncio_id: null, ok: false, motivo: error.message, status_novo: null }];
+  return ((data ?? []) as ResultadoAnuncio[]).map((r) => ({ ...r, motivo: MOTIVOS_ANUNCIO[r.motivo] ?? r.motivo }));
+}
+
+// ------------------------------------------------------------ editar anúncio
+
+export type ItemML = {
+  id: string;
+  title: string;
+  category_id: string;
+  price: number;
+  original_price: number | null;
+  available_quantity: number;
+  sold_quantity: number;
+  listing_type_id: string;
+  status: string;
+  catalog_listing?: boolean;
+  shipping?: { mode?: string; free_shipping?: boolean; local_pick_up?: boolean; logistic_type?: string };
+  attributes?: { id: string; name: string; value_id: string | null; value_name: string | null; values?: { id: string | null; name: string | null; struct?: { number: number; unit: string } | null }[] }[];
+};
+
+export type LeituraAnuncio =
+  | { ok: true; item: ItemML; sincronia: "total" | "estoque_preco" | "nenhuma"; pendente: number | null; caminho: string[] }
+  | { ok: false; erro: string };
+
+/** Abre o painel com o anúncio como está no ML agora. */
+export async function lerAnuncio(anuncioId: string): Promise<LeituraAnuncio> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("ler_anuncio_ml", { p_anuncio_id: anuncioId });
+  if (error) return { ok: false, erro: error.message };
+  const r = (Array.isArray(data) ? data[0] : data) as
+    | { ok: boolean; motivo: string; item: ItemML; sincronia: "total" | "estoque_preco" | "nenhuma"; preco_pendente: number | null }
+    | null;
+  if (!r?.ok) return { ok: false, erro: MOTIVOS_ANUNCIO[r?.motivo ?? ""] ?? r?.motivo ?? "sem resposta" };
+  const caminho = (await caminhoDaCategoria(r.item.category_id)).map((c) => c.nome);
+  return { ok: true, item: r.item, sincronia: r.sincronia, pendente: r.preco_pendente, caminho };
+}
+
+export type ParteEditada = { parte: string; ok: boolean; motivo: string };
+
+/**
+ * Salva o painel: só o que mudou vai ao ML. Atributo mudado também fica no
+ * produto, porque atributo é informação do produto.
+ */
+export async function editarAnuncio(
+  skuId: string,
+  anuncioId: string,
+  mudancas: Record<string, unknown>,
+  fichaDoProduto: unknown[],
+): Promise<ParteEditada[]> {
+  const supabase = await criarClienteServidor();
+  const saida: ParteEditada[] = [];
+  if (fichaDoProduto.length) {
+    const { data, error } = await supabase.rpc("salvar_ficha_tecnica", { p_sku_id: skuId, p_atributos: fichaDoProduto });
+    const r = (Array.isArray(data) ? data[0] : data) as { ok: boolean; motivo: string } | null;
+    saida.push({ parte: "produto", ok: !error && !!r?.ok, motivo: error?.message ?? (r?.ok ? "ok" : (r?.motivo ?? "erro")) });
+  }
+  if (Object.keys(mudancas).length) {
+    const { data, error } = await supabase.rpc("editar_anuncio_ml", { p_anuncio_id: anuncioId, p: mudancas });
+    if (error) saida.push({ parte: "anuncio", ok: false, motivo: error.message });
+    else saida.push(...((data ?? []) as ParteEditada[]));
+  }
+  revalidatePath(`/catalogo/${skuId}`);
+  return saida;
+}

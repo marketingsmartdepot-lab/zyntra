@@ -11,7 +11,7 @@ export type EstadoFicha =
   | { tipo: "erro"; erro: string }
   | { tipo: "ok"; atributos: AtributoML[] };
 
-const GRUPOS: [GrupoAtributo, string, string][] = [
+export const GRUPOS: [GrupoAtributo, string, string][] = [
   ["obrigatorio", "Obrigatórios", "sem eles o ML recusa o anúncio"],
   ["condicional", "Código de barras", "o EAN; se o produto não tiver, o motivo"],
   ["principal", "Principais características", ""],
@@ -154,7 +154,7 @@ export function Ico({ canal }: { canal: "ml" | "shopee" }) {
   );
 }
 
-function LinhaAtributo({
+export function LinhaAtributo({
   a,
   valor,
   mudar,
