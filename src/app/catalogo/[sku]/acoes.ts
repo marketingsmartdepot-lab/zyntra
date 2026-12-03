@@ -1,0 +1,173 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { criarClienteServidor } from "@/lib/supabase/server";
+import { lerAtributosML, preverPeloTitulo, type AtributoML } from "./ml";
+
+export type EstadoSalvar = { tentativa: number; ok?: boolean; falha?: string };
+
+/** "399,99" e "1.234,5" viram número; vazio vira null; lixo vira NaN. */
+function numero(v: string): number | null {
+  const s = v.trim();
+  const t = s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s;
+  if (t === "") return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+const TEXTOS = [
+  "descricao", "categoria_ml_id", "formato", "unidade", "video_url", "modelo", "marca", "condicao",
+  "voltagem", "garantia_unidade", "tipo_garantia", "descricao_longa", "descricao_resumida",
+  "descricao_marketplace", "ncm", "cest", "origem", "codigo_anvisa", "meta_title", "meta_description",
+] as const;
+const INTEIROS = ["peso_liquido_g", "peso_bruto_g", "capacidade_embalagem", "garantia_valor"] as const;
+const DECIMAIS = [
+  "preco_venda", "profundidade_cm", "largura_cm", "altura_cm", "embalagem_altura_cm",
+  "embalagem_largura_cm", "embalagem_comprimento_cm", "aliq_importacao", "aliq_nacional",
+  "aliq_estadual", "aliq_municipal", "bc_icms_st_retido", "icms_st_retido", "icms_substituto",
+  "preco_maximo_consumidor",
+] as const;
+
+const ROTULO: Record<string, string> = {
+  peso_liquido_g: "Peso", peso_bruto_g: "Peso da embalagem de envio", capacidade_embalagem: "Capacidade de itens",
+  garantia_valor: "Garantia", preco_venda: "Preço", profundidade_cm: "Comprimento", largura_cm: "Largura",
+  altura_cm: "Altura", embalagem_altura_cm: "Altura da embalagem", embalagem_largura_cm: "Largura da embalagem",
+  embalagem_comprimento_cm: "Comprimento da embalagem", aliq_importacao: "Alíq. importação",
+  aliq_nacional: "Alíq. nacional", aliq_estadual: "Alíq. estadual", aliq_municipal: "Alíq. municipal",
+  bc_icms_st_retido: "BC ICMS ST retido", icms_st_retido: "ICMS ST retido", icms_substituto: "ICMS substituto",
+  preco_maximo_consumidor: "Preço máximo ao consumidor",
+};
+
+/**
+ * O "Salvar produto": grava todas as abas de uma vez, como na Lexos — o
+ * produto e a ficha técnica da categoria escolhida.
+ */
+export async function salvarProduto(skuId: string, anterior: EstadoSalvar, fd: FormData): Promise<EstadoSalvar> {
+  const tentativa = anterior.tentativa + 1;
+  const p: Record<string, string> = {};
+
+  for (const k of TEXTOS) {
+    const v = fd.get(k);
+    if (typeof v === "string") p[k] = v;
+  }
+  for (const k of [...INTEIROS, ...DECIMAIS]) {
+    const v = fd.get(k);
+    if (typeof v !== "string") continue;
+    const n = numero(v);
+    if (Number.isNaN(n)) return { tentativa, falha: `${ROTULO[k] ?? k} não é um número: "${v}".` };
+    p[k] = n === null ? "" : String((INTEIROS as readonly string[]).includes(k) ? Math.round(n) : n);
+  }
+
+  let ficha: unknown[] = [];
+  const bruto = fd.get("ficha");
+  if (typeof bruto === "string" && bruto) {
+    try {
+      ficha = JSON.parse(bruto);
+    } catch {
+      return { tentativa, falha: "A ficha técnica veio estragada. Recarregue a página." };
+    }
+  }
+
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("salvar_produto_catalogo", { p_sku_id: skuId, p });
+  if (error) return { tentativa, falha: `Não deu certo: ${error.message}` };
+  const r = (Array.isArray(data) ? data[0] : data) as { ok: boolean; motivo: string } | null;
+  if (!r?.ok) return { tentativa, falha: FALHAS[r?.motivo ?? ""] ?? "Não foi possível salvar." };
+
+  if (ficha.length) {
+    const { data: d2, error: e2 } = await supabase.rpc("salvar_ficha_tecnica", { p_sku_id: skuId, p_atributos: ficha });
+    if (e2) return { tentativa, falha: `O produto foi salvo, a ficha técnica não: ${e2.message}` };
+    const r2 = (Array.isArray(d2) ? d2[0] : d2) as { ok: boolean; motivo: string } | null;
+    if (!r2?.ok) return { tentativa, falha: `O produto foi salvo, a ficha técnica não: ${FALHAS[r2?.motivo ?? ""] ?? r2?.motivo}` };
+  }
+
+  revalidatePath(`/catalogo/${skuId}`);
+  revalidatePath("/catalogo");
+  return { tentativa, ok: true };
+}
+
+const FALHAS: Record<string, string> = {
+  sem_permissao: "Seu perfil não pode mexer no catálogo.",
+  nome_vazio: "O nome não pode ficar vazio.",
+  sku_nao_encontrado: "Produto não encontrado.",
+  url_vazia: "A imagem veio sem endereço.",
+  imagem_nao_encontrada: "Essa imagem já tinha saído.",
+  ordem_invalida: "A ordem é um número a partir de 0.",
+  sem_fotos_proprias: "Esta conta ou anúncio usa as fotos de cima. Clique em \"Usar fotos próprias\" antes de adicionar.",
+  sem_fotos_para_copiar: "Não há fotos para copiar. Adicione as fotos padrão primeiro.",
+  escopo_invalido: "Escolha uma conta ou um anúncio.",
+};
+
+// ------------------------------------------------------------ categoria
+
+export type NoCategoria = { id: string; nome: string; folha: boolean };
+
+export async function filhosDaCategoria(pai: string | null): Promise<NoCategoria[]> {
+  const supabase = await criarClienteServidor();
+  const q = supabase.from("ml_categorias").select("id, nome, folha").order("nome");
+  const { data } = pai ? await q.eq("pai_id", pai) : await q.is("pai_id", null);
+  return (data ?? []) as NoCategoria[];
+}
+
+export async function caminhoDaCategoria(id: string): Promise<{ id: string; nome: string }[]> {
+  const supabase = await criarClienteServidor();
+  const { data } = await supabase.rpc("caminho_categoria_ml", { p_id: id });
+  return ((data ?? []) as { id: string; nome: string }[]).map((c) => ({ id: c.id, nome: c.nome }));
+}
+
+export async function preverCategoria(titulo: string) {
+  const r = await preverPeloTitulo(titulo);
+  if (!r.ok) return r;
+  const comCaminho = await Promise.all(
+    r.sugestoes.map(async (s) => ({ ...s, caminho: (await caminhoDaCategoria(s.categoria_id)).map((c) => c.nome) })),
+  );
+  return { ok: true as const, sugestoes: comCaminho };
+}
+
+/** Reimportar: a categoria que os anúncios deste produto mais usam no ML. */
+export async function categoriaDosAnuncios(skuId: string): Promise<string | null> {
+  const supabase = await criarClienteServidor();
+  const { data } = await supabase.from("anuncios").select("categoria_id, vendidos").eq("sku_id", skuId);
+  const conta = new Map<string, number>();
+  for (const a of (data ?? []) as { categoria_id: string | null }[]) {
+    if (a.categoria_id) conta.set(a.categoria_id, (conta.get(a.categoria_id) ?? 0) + 1);
+  }
+  return [...conta.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
+}
+
+export async function lerFicha(categoriaId: string): Promise<{ ok: true; atributos: AtributoML[] } | { ok: false; erro: string }> {
+  return lerAtributosML(categoriaId);
+}
+
+// ------------------------------------------------------------ imagens
+
+type Resposta = { ok: boolean; motivo: string; mensagem?: string };
+
+async function chamar(skuId: string, fn: string, args: Record<string, unknown>): Promise<Resposta> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) return { ok: false, motivo: "erro", mensagem: error.message };
+  const r = (Array.isArray(data) ? data[0] : data) as { ok: boolean; motivo: string } | null;
+  revalidatePath(`/catalogo/${skuId}`);
+  if (!r?.ok) return { ok: false, motivo: r?.motivo ?? "erro", mensagem: FALHAS[r?.motivo ?? ""] ?? r?.motivo };
+  return { ok: true, motivo: r.motivo };
+}
+
+export async function registrarImagem(skuId: string, url: string, contaId: string | null, anuncioId: string | null) {
+  return chamar(skuId, "adicionar_imagem_produto", { p_sku_id: skuId, p_url: url, p_conta_id: contaId, p_anuncio_id: anuncioId });
+}
+export async function removerImagem(skuId: string, imagemId: string) {
+  return chamar(skuId, "remover_imagem_produto", { p_imagem_id: imagemId });
+}
+export async function mudarOrdem(skuId: string, imagemId: string, ordem: number) {
+  return chamar(skuId, "mudar_ordem_imagem", { p_imagem_id: imagemId, p_ordem: ordem });
+}
+export async function usarFotosProprias(skuId: string, contaId: string | null, anuncioId: string | null) {
+  return chamar(skuId, "usar_fotos_proprias", { p_sku_id: skuId, p_conta_id: contaId, p_anuncio_id: anuncioId });
+}
+export async function voltarFotosPadrao(skuId: string, contaId: string | null, anuncioId: string | null) {
+  return chamar(skuId, "voltar_fotos_padrao", { p_sku_id: skuId, p_conta_id: contaId, p_anuncio_id: anuncioId });
+}
+export async function mandarFotosParaTodas(skuId: string) {
+  return chamar(skuId, "mandar_fotos_para_todas", { p_sku_id: skuId });
+}

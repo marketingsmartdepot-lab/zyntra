@@ -32,6 +32,7 @@ export default async function PaginaCatalogo({
     apagados?: string;
     bloqueados?: string;
     eans?: string;
+    conta?: string;
   }>;
 }) {
   const supabase = await criarClienteServidor();
@@ -109,6 +110,7 @@ export default async function PaginaCatalogo({
           busca={p.busca}
           pagina={p.pagina}
           filtro={filtro}
+          conta={p.conta}
           resumo={r}
           resultado={p.resultado}
           numeros={p}
