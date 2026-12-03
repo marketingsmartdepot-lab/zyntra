@@ -356,7 +356,15 @@ export function Anuncios({
                   </td>
                   <td className={`${TD} text-center`}>
                     <div className="flex justify-center"><Foto src={a.foto_url} tamanho={50} /></div>
-                    <span className="mt-1 block text-center font-mono text-[10px] text-suave">{a.id}</span>
+                    <a
+                      href={a.permalink ?? `https://produto.mercadolivre.com.br/${a.id.replace(/^MLB/, "MLB-")}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Abrir no Mercado Livre"
+                      className="mt-1 block text-center font-mono text-[10px] text-[#1d4466] underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                    >
+                      {a.id}
+                    </a>
                     <span
                       className={`mt-[3px] block text-center text-[9.5px] font-bold uppercase tracking-[0.05em] ${
                         a.origem_fotos === "anuncio" ? "text-[#7a3b9a]" : a.origem_fotos === "conta" ? "text-[#1d4466]" : "text-[#a29e94]"
