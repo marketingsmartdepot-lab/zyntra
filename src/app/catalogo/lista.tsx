@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { criarClienteServidor } from "@/lib/supabase/server";
 import { Botao } from "@/components/botao";
-import { buscarEans, excluirSkus, sincronizarCatalogo } from "./acoes";
+import { excluirSkus, sincronizarCatalogo } from "./acoes";
 import { permissoesDeAgora } from "@/lib/permissoes";
 import { Foto } from "../estoque/foto";
 
@@ -147,46 +147,6 @@ export async function ListaCatalogo({
   return (
     <div className="flex flex-col gap-4 p-5">
       {resultado && <Aviso resultado={resultado} numeros={numeros} />}
-
-      {/* ------------------------------------------- o que trava a bancada */}
-      {resumo && resumo.sem_ean > 0 && (
-        <div className="rounded-[9px] border border-atencao-linha bg-atencao-bg px-4 py-3">
-          <p className="m-0 text-[13px] text-atencao">
-            <b className="font-semibold">
-              {resumo.sem_ean.toLocaleString("pt-BR")} produtos sem código de
-              barras.
-            </b>{" "}
-            A conferência na bancada é por bipagem — sem código de barras, o
-            operador não valida a caixa desses produtos.
-            {resumo.sem_ean_no_bling > 0 && (
-              <>
-                {" "}
-                Destes,{" "}
-                <b className="font-semibold">
-                  {resumo.sem_ean_no_bling.toLocaleString("pt-BR")} já foram
-                  perguntados ao Bling e ele não tem o EAN cadastrado
-                </b>{" "}
-                — esses não se resolvem esperando.
-              </>
-            )}
-          </p>
-          {podeMexer && (
-          <form action={buscarEans} className="mt-2 flex items-center gap-3">
-            <Botao
-              trabalhando="Consultando o Bling…"
-              className="rounded-lg border border-atencao-linha bg-superficie px-3 py-[7px] text-[12.5px] font-semibold text-atencao"
-            >
-              Buscar agora no Bling
-            </Botao>
-            <span className="text-[12px] text-atencao">
-              A busca já roda sozinha de minuto em minuto. O botão é para não
-              esperar — vai uma leva de cada vez, porque o EAN só existe no
-              detalhe de cada produto.
-            </span>
-          </form>
-          )}
-        </div>
-      )}
 
       {/* ------------------------------------------------ barra, como na Lexos */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
