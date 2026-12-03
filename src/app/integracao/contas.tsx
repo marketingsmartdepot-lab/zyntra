@@ -112,6 +112,7 @@ export async function Contas({ falha, ml }: { falha?: string; ml?: string }) {
           <tr>
             {[
               "Conta",
+              "Anúncios",
               "Canal",
               "Empresa emissora",
               "Estoque",
@@ -150,13 +151,17 @@ export async function Contas({ falha, ml }: { falha?: string; ml?: string }) {
                       {c.ref_externa}
                     </div>
                   )}
-                  {c.canais?.nome?.startsWith("Mercado Livre") && (
+                </Celula>
+                <Celula>
+                  {c.canais?.nome?.startsWith("Mercado Livre") ? (
                     <Link
                       href={`/integracao/importacao/${c.id}`}
-                      className="mt-1 inline-block whitespace-nowrap text-[11.5px] text-suave underline"
+                      className="inline-block whitespace-nowrap rounded-lg border border-tinta bg-superficie px-3 py-[6px] text-[12px] font-semibold text-tinta no-underline"
                     >
                       Importação de anúncios
                     </Link>
+                  ) : (
+                    <span className="text-[11.5px] text-suave">—</span>
                   )}
                 </Celula>
                 <Celula>{c.canais?.nome ?? "—"}</Celula>
