@@ -285,8 +285,14 @@ function Fixo({ filtro, voltar, aplicar }: { filtro: FiltroData; voltar: () => v
   const hoje = diaIso(hojeEmSaoPaulo());
   const ini = filtro.tipo === "fixo" ? filtro : null;
   const [modo, setModo] = useState<ModoFixo>(ini?.modo ?? "entre");
-  const [de, setDe] = useState(ini?.de.slice(0, 10) ?? diaIso(lerDia(resolver(filtro).de?.slice(0, 10) ?? hoje)));
-  const [ate, setAte] = useState(ini?.ate?.slice(0, 10) || hoje);
+  // Sem intervalo fixo ainda, o calendário abre no período que está valendo
+  // (o "ate" do período é exclusivo: o último dia é o anterior).
+  const vigente = resolver(filtro);
+  const ultimoDia = vigente.ate
+    ? new Date(new Date(vigente.ate).getTime() - 1 - 3 * 3600_000).toISOString().slice(0, 10)
+    : hoje;
+  const [de, setDe] = useState(ini?.de.slice(0, 10) ?? diaIso(lerDia(vigente.de?.slice(0, 10) ?? hoje)));
+  const [ate, setAte] = useState(ini?.ate?.slice(0, 10) || ultimoDia);
   const [comHora, setComHora] = useState(Boolean(ini?.de.includes("T")));
   const [horaDe, setHoraDe] = useState(ini?.de.slice(11, 16) || "00:00");
   const [horaAte, setHoraAte] = useState(ini?.ate?.slice(11, 16) || "23:59");
