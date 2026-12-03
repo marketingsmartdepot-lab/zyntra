@@ -261,3 +261,118 @@ export async function editarAnuncio(
   revalidatePath(`/catalogo/${skuId}`);
   return saida;
 }
+
+// ------------------------------------------------------------ rascunhos e publicação
+
+const MOTIVOS_PUBLICAR: Record<string, string> = {
+  produto_sem_categoria: "o produto está sem categoria (aba Conteúdo)",
+  sem_preco: "sem preço",
+  sem_estoque: "sem estoque — ponha a quantidade no passo Preço do editar",
+  sem_fotos: "o produto está sem fotos (aba Imagens)",
+  ml_nao_deu_a_ficha: "o ML não respondeu a ficha da categoria; tente de novo",
+  rascunho_nao_encontrado: "rascunho não encontrado",
+  mais_de_20: "Marque no máximo 20 por vez.",
+  valido: "o ML conferiu e aceita",
+  ok: "publicado",
+  publicado_sem_descricao: "publicado, mas o ML recusou a descrição",
+  titulo_vazio: "título vazio",
+  conta_desconhecida: "conta desconhecida",
+};
+const motivoPublicar = (m: string) =>
+  MOTIVOS_PUBLICAR[m] ?? (m.startsWith("valido; avisos do ML: ") ? `o ML conferiu e aceita (avisos: ${m.slice(22)})` : (MOTIVOS_ANUNCIO[m] ?? m));
+
+export type ResultadoRascunho = { id: string | null; ok: boolean; motivo: string; anuncio_id?: string | null };
+
+export async function adicionarRascunhos(skuId: string, contas: string[]): Promise<ResultadoRascunho[]> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("adicionar_rascunhos", { p_sku_id: skuId, p_contas: contas });
+  revalidatePath(`/catalogo/${skuId}`);
+  if (error) return [{ id: null, ok: false, motivo: error.message }];
+  return ((data ?? []) as { conta_id: string; ok: boolean; motivo: string }[]).map((r) => ({ id: r.conta_id, ok: r.ok, motivo: motivoPublicar(r.motivo) }));
+}
+
+export async function publicarRascunhos(skuId: string, ids: string[], soConferir: boolean): Promise<ResultadoRascunho[]> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = soConferir
+    ? await supabase.rpc("validar_rascunhos", { p_ids: ids })
+    : await supabase.rpc("publicar_rascunhos", { p_ids: ids });
+  revalidatePath(`/catalogo/${skuId}`);
+  if (error) return [{ id: null, ok: false, motivo: error.message }];
+  return ((data ?? []) as { rascunho_id: string; ok: boolean; motivo: string; anuncio_id?: string }[]).map((r) => ({
+    id: r.rascunho_id,
+    ok: r.ok,
+    motivo: motivoPublicar(r.motivo),
+    anuncio_id: r.anuncio_id ?? null,
+  }));
+}
+
+export async function excluirRascunhos(skuId: string, ids: string[]): Promise<ResultadoRascunho[]> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("excluir_rascunhos", { p_ids: ids });
+  revalidatePath(`/catalogo/${skuId}`);
+  if (error) return [{ id: null, ok: false, motivo: error.message }];
+  return ((data ?? []) as { rascunho_id: string; ok: boolean; motivo: string }[]).map((r) => ({ id: r.rascunho_id, ok: r.ok, motivo: "rascunho apagado" }));
+}
+
+export async function desvincularAnuncios(skuId: string, ids: string[]): Promise<ResultadoRascunho[]> {
+  const supabase = await criarClienteServidor();
+  const { data, error } = await supabase.rpc("desvincular_anuncios", { p_anuncios: ids });
+  revalidatePath(`/catalogo/${skuId}`);
+  if (error) return [{ id: null, ok: false, motivo: error.message }];
+  return ((data ?? []) as { anuncio_id: string; ok: boolean; motivo: string }[]).map((r) => ({ id: r.anuncio_id, ok: r.ok, motivo: MOTIVOS_ANUNCIO[r.motivo] ?? r.motivo }));
+}
+
+/** O rascunho no mesmo formato do anúncio, para o mesmo editar de quatro passos. */
+export async function lerRascunho(id: string): Promise<LeituraAnuncio> {
+  const supabase = await criarClienteServidor();
+  const { data: r } = await supabase
+    .from("anuncio_rascunhos")
+    .select("id, sku_id, titulo, preco, estoque, tipo_anuncio, frete_gratis, retirada, sincronia")
+    .eq("id", id)
+    .maybeSingle();
+  if (!r) return { ok: false, erro: "rascunho não encontrado" };
+  const { data: s } = await supabase.from("skus").select("categoria_ml_id").eq("id", r.sku_id).maybeSingle();
+  if (!s?.categoria_ml_id) return { ok: false, erro: "o produto está sem categoria — escolha na aba Conteúdo e salve" };
+  const { data: cod } = await supabase.from("sku_codigos_barras").select("codigo").eq("sku_id", r.sku_id).order("principal", { ascending: false }).limit(1);
+  const ean = (cod ?? [])[0]?.codigo ?? null;
+  const item: ItemML = {
+    id: r.id,
+    title: r.titulo,
+    category_id: s.categoria_ml_id,
+    price: Number(r.preco ?? 0),
+    original_price: null,
+    available_quantity: r.estoque ?? 0,
+    sold_quantity: 0,
+    listing_type_id: r.tipo_anuncio,
+    status: "rascunho",
+    shipping: { mode: "me2", free_shipping: r.frete_gratis, local_pick_up: r.retirada },
+    attributes: ean ? [{ id: "GTIN", name: "Código universal de produto", value_id: null, value_name: ean }] : [],
+  };
+  const caminho = (await caminhoDaCategoria(s.categoria_ml_id)).map((c) => c.nome);
+  return { ok: true, item, sincronia: r.sincronia, pendente: null, caminho };
+}
+
+/** Salva o rascunho; atributo mudado vai para o produto. */
+export async function editarRascunho(
+  skuId: string,
+  id: string,
+  mudancas: Record<string, unknown>,
+  fichaDoProduto: unknown[],
+): Promise<ParteEditada[]> {
+  const supabase = await criarClienteServidor();
+  const saida: ParteEditada[] = [];
+  if (fichaDoProduto.length) {
+    const { data, error } = await supabase.rpc("salvar_ficha_tecnica", { p_sku_id: skuId, p_atributos: fichaDoProduto });
+    const r = (Array.isArray(data) ? data[0] : data) as { ok: boolean; motivo: string } | null;
+    saida.push({ parte: "produto", ok: !error && !!r?.ok, motivo: error?.message ?? (r?.ok ? "ok" : (r?.motivo ?? "erro")) });
+  }
+  const { atributos: _a, ...resto } = mudancas;
+  void _a;
+  if (Object.keys(resto).length) {
+    const { data, error } = await supabase.rpc("salvar_rascunho", { p_id: id, p: resto });
+    if (error) saida.push({ parte: "rascunho", ok: false, motivo: error.message });
+    else saida.push(...((data ?? []) as ParteEditada[]));
+  }
+  revalidatePath(`/catalogo/${skuId}`);
+  return saida;
+}

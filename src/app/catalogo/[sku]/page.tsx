@@ -5,7 +5,7 @@ import { permissoesDeAgora } from "@/lib/permissoes";
 import { lerAtributosML } from "./ml";
 import { Produto, type DadosProduto } from "./produto";
 import { Imagens, type ContaFotos, type Imagem, type Propria } from "./imagens";
-import { Anuncios, type LinhaAnuncio } from "./anuncios";
+import { Anuncios, type LinhaAnuncio, type LinhaRascunho } from "./anuncios";
 import type { EstadoFicha, Valor } from "./ficha";
 
 export const metadata = { title: "Produto — Catálogo — ZYNTRA" };
@@ -54,10 +54,15 @@ export default async function PaginaDoProduto({
       supabase.from("sku_atributos_ml").select("atributo_id, valor_id, valor_nome, unidade, nao_se_aplica").eq("sku_id", sku),
       supabase.from("anuncios").select(COLUNAS_ANUNCIO).eq("sku_id", sku),
       supabase.from("anuncio_variacoes").select("anuncio_id").eq("sku_id", sku),
-      supabase.from("contas").select("id, apelido").order("apelido"),
+      supabase.from("contas").select("id, apelido, canais!inner(slug)").eq("canais.slug", "mercado_livre").order("apelido"),
       supabase.from("varreduras_anuncios").select("conta_id, lidos, total, terminada_em"),
       permissoesDeAgora(),
     ]);
+  const { data: rascunhosData } = await supabase
+    .from("anuncio_rascunhos")
+    .select("id, conta_id, titulo, preco, estoque, tipo_anuncio, ultimo_erro")
+    .eq("sku_id", sku)
+    .order("criado_em");
 
   if (!produto) notFound();
   const p = produto as unknown as DadosProduto & { categoria_ml_id: string | null };
@@ -118,6 +123,12 @@ export default async function PaginaDoProduto({
     ? `A varredura ainda está lendo os anúncios: ${lendo.map((v) => `${apelido.get(v.conta_id)} ${v.lidos} de ${v.total ?? "?"}`).join(" · ")}. Algum anúncio deste produto pode ainda não aparecer.`
     : null;
 
+  const rascunhos: LinhaRascunho[] = ((rascunhosData ?? []) as (Omit<LinhaRascunho, "conta"> & { conta_id: string })[]).map((r) => ({
+    ...r,
+    conta: apelido.get(r.conta_id) ?? "conta",
+  }));
+  const { data: capaData } = await supabase.from("skus").select("foto_url").eq("id", sku).maybeSingle();
+
   const ean = ((codigos ?? []) as { codigo: string }[])[0]?.codigo ?? null;
   const podeMexer = pode.has("mexer_catalogo");
   const abas = ["conteudo", "descricao", "imposto", "seo", "imagens", "ficha", "anuncios"] as const;
@@ -133,7 +144,13 @@ export default async function PaginaDoProduto({
         valoresIniciais={valores}
         abaInicial={abaInicial}
         imagens={<Imagens skuId={p.id} padrao={(padrao ?? []) as Imagem[]} proprias={listaProprias} contas={contasFotos} podeMexer={podeMexer} />}
-        anuncios={<Anuncios skuId={p.id} codigo={p.codigo} linhas={linhas} varredura={aviso} podeMexer={podeMexer} valoresDoProduto={valores} />}
+        anuncios={<Anuncios skuId={p.id} codigo={p.codigo} linhas={linhas} varredura={aviso} podeMexer={podeMexer}
+            valoresDoProduto={valores}
+            rascunhos={rascunhos}
+            contas={[...apelido.entries()].map(([id, a]) => ({ id, apelido: a }))}
+            capa={(capaData as { foto_url: string | null } | null)?.foto_url ?? null}
+            categoria={p.categoria_ml_id ? (caminhos.get(p.categoria_ml_id) ?? []).join(" > ") : null}
+          />}
       />
     </Casca>
   );

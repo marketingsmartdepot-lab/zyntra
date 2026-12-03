@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { editarAnuncio, lerAnuncio, lerFicha, type ItemML, type LeituraAnuncio, type ParteEditada } from "./acoes";
+import { editarAnuncio, editarRascunho, lerAnuncio, lerFicha, lerRascunho, type ItemML, type LeituraAnuncio, type ParteEditada } from "./acoes";
 import { GRUPOS, LinhaAtributo, Ico, type Valor } from "./ficha";
 import type { AtributoML } from "./ml";
 import { AREA, BTN, BTN_CHEIO, CURTA, ENTRADA, MEDIA, MONO, OB, ROT, SELECT } from "./estilo";
@@ -28,6 +28,7 @@ const PARTE: Record<string, string> = {
   exposicao: "Grau de exposição",
   preco: "Preço",
   produto: "Atributos no produto",
+  rascunho: "Rascunho",
   leitura: "Leitura do anúncio",
   geral: "Anúncio",
 };
@@ -73,7 +74,9 @@ export function EditorAnuncio({
   valoresDoProduto,
   podeMexer,
   fechar,
+  rascunho = false,
 }: {
+  rascunho?: boolean;
   skuId: string;
   anuncioId: string;
   conta: string;
@@ -97,12 +100,14 @@ export function EditorAnuncio({
   const [retirada, setRetirada] = useState(false);
   const [tipo, setTipo] = useState("gold_special");
   const [preco, setPreco] = useState("");
+  const [estoque, setEstoque] = useState("");
+  const ler = rascunho ? lerRascunho : lerAnuncio;
   const [valores, setValores] = useState<Record<string, Valor>>({});
   const [iniciais, setIniciais] = useState<Record<string, Valor>>({});
 
   useEffect(() => {
     let vivo = true;
-    lerAnuncio(anuncioId).then(async (r) => {
+    ler(anuncioId).then(async (r) => {
       if (!vivo) return;
       setLeitura(r);
       if (!r.ok) return;
@@ -114,6 +119,7 @@ export function EditorAnuncio({
       setRetirada(!!it.shipping?.local_pick_up);
       setTipo(it.listing_type_id);
       setPreco(String(r.pendente ?? it.original_price ?? it.price).replace(".", ","));
+      setEstoque(String(it.available_quantity));
       // Atributo é do produto: vale o do produto; se o produto não tem, o do anúncio.
       const v: Record<string, Valor> = {};
       for (const a of it.attributes ?? []) v[a.id] = doItem(a);
@@ -128,7 +134,7 @@ export function EditorAnuncio({
     return () => {
       vivo = false;
     };
-  }, [anuncioId, valoresDoProduto]);
+  }, [anuncioId, valoresDoProduto, ler]);
 
   const item = leitura?.ok ? leitura.item : null;
   const emPromocao = !!item?.original_price;
@@ -142,7 +148,7 @@ export function EditorAnuncio({
     if (sincronia !== leitura.sincronia) ml.sincronia = sincronia;
     if (titulo.trim() !== item.title) ml.titulo = titulo.trim();
     const eanAntes = item.attributes?.find((a) => a.id === "GTIN")?.value_name ?? "";
-    if (ean.trim() !== eanAntes) attrs.push({ id: "GTIN", value_name: ean.trim() });
+    if (!rascunho && ean.trim() !== eanAntes) attrs.push({ id: "GTIN", value_name: ean.trim() });
     for (const a of ficha ?? []) {
       if (a.grupo === "ml" || a.id === "GTIN") continue;
       if (igual(valores[a.id], iniciais[a.id])) continue;
@@ -158,16 +164,20 @@ export function EditorAnuncio({
     const p = numero(preco);
     const base = leitura.pendente ?? item.original_price ?? item.price;
     if (p !== null && p !== Number(base)) ml.preco = p;
+    if (rascunho) {
+      const q = Number(estoque);
+      if (Number.isInteger(q) && q >= 0 && q !== item.available_quantity) ml.estoque = q;
+    }
     return { ml, produto, n: Object.keys(ml).length + (produto.length && !attrs.length ? 1 : 0) };
-  }, [item, leitura, sincronia, titulo, ean, ficha, valores, iniciais, freteGratis, retirada, tipo, preco]);
+  }, [item, leitura, sincronia, titulo, ean, ficha, valores, iniciais, freteGratis, retirada, tipo, preco, estoque, rascunho]);
 
   function salvar() {
     setResultado(null);
     iniciar(async () => {
-      const r = await editarAnuncio(skuId, anuncioId, mudancas.ml, mudancas.produto);
+      const r = await (rascunho ? editarRascunho : editarAnuncio)(skuId, anuncioId, mudancas.ml, mudancas.produto);
       setResultado(r);
       if (r.every((x) => x.ok)) {
-        const novo = await lerAnuncio(anuncioId);
+        const novo = await ler(anuncioId);
         setLeitura(novo);
         if (novo.ok) {
           setIniciais(valores);
@@ -186,8 +196,8 @@ export function EditorAnuncio({
       <div className="flex max-h-full w-[min(760px,100%)] flex-col overflow-hidden rounded-t-xl bg-superficie md:max-h-[92vh] md:rounded-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex flex-wrap items-center gap-[10px] border-b border-linha-suave px-[18px] py-[14px]">
           <Ico canal="ml" />
-          <span className="text-[13px] font-semibold">Mercado Livre — {conta} · editar anúncio</span>
-          <span className="font-mono text-[11px] text-suave">{anuncioId}</span>
+          <span className="text-[13px] font-semibold">Mercado Livre — {conta} · {rascunho ? "novo anúncio (rascunho)" : "editar anúncio"}</span>
+          {!rascunho && <span className="font-mono text-[11px] text-suave">{anuncioId}</span>}
           <button type="button" className="ml-auto text-[18px] leading-none text-suave" onClick={fechar} aria-label="Fechar">×</button>
         </div>
         <div className="flex flex-wrap gap-[18px] border-b border-linha-suave px-[18px]">
@@ -204,8 +214,8 @@ export function EditorAnuncio({
         </div>
 
         <div className="flex-1 overflow-y-auto p-[18px]">
-          {!leitura && <p className="text-[13px] text-suave">Lendo o anúncio no Mercado Livre…</p>}
-          {leitura && !leitura.ok && <p className="text-[13px] font-semibold text-critico">Não deu para ler o anúncio no ML: {leitura.erro}</p>}
+          {!leitura && <p className="text-[13px] text-suave">{rascunho ? "Abrindo o rascunho…" : "Lendo o anúncio no Mercado Livre…"}</p>}
+          {leitura && !leitura.ok && <p className="text-[13px] font-semibold text-critico">{rascunho ? "Não deu para abrir o rascunho" : "Não deu para ler o anúncio no ML"}: {leitura.erro}</p>}
           {item && leitura?.ok && (
             <>
               {passo === "geral" && (
@@ -219,7 +229,9 @@ export function EditorAnuncio({
                     <div className={AREA}>
                       <input className={ENTRADA} value={titulo} maxLength={60} onChange={(e) => setTitulo(e.target.value)} disabled={travado} />
                       <p className="m-0 mt-1 w-full text-[11px] text-suave">
-                        {item.sold_quantity > 0
+                        {rascunho
+                          ? "Vai para o ML como título do anúncio."
+                          : item.sold_quantity > 0
                           ? `Este anúncio já vendeu ${item.sold_quantity}; o ML costuma recusar troca de título depois da primeira venda.`
                           : "O título ainda pode mudar, porque o anúncio não teve venda."}{" "}
                         · {titulo.length} / 60 caracteres
@@ -232,7 +244,10 @@ export function EditorAnuncio({
                   </div>
                   <div className={LINHA}>
                     <div className={ROT}>EAN (GTIN)</div>
-                    <div className={AREA}><input className={`${ENTRADA} ${MEDIA} ${MONO}`} value={ean} onChange={(e) => setEan(e.target.value)} disabled={travado} /></div>
+                    <div className={AREA}>
+                      <input className={`${ENTRADA} ${MEDIA} ${MONO}`} value={ean} onChange={(e) => setEan(e.target.value)} disabled={travado || rascunho} />
+                      {rascunho && <span className="text-[11px] text-suave">vem do produto</span>}
+                    </div>
                   </div>
                   <div className={`${LINHA} !items-start`}>
                     <div className={`${ROT} md:pt-[2px]`}>O que o ZYNTRA pode alterar</div>
@@ -360,7 +375,17 @@ export function EditorAnuncio({
                     </div>
                     <div className={LINHA}>
                       <div className={ROT}>Estoque</div>
-                      <div className={AREA}><input className={`${ENTRADA} ${CURTA} ${MONO}`} value={item.available_quantity} disabled readOnly /></div>
+                      <div className={AREA}>
+                        <input
+                          className={`${ENTRADA} ${CURTA} ${MONO}`}
+                          inputMode="numeric"
+                          value={rascunho ? estoque : item.available_quantity}
+                          onChange={(e) => setEstoque(e.target.value)}
+                          disabled={!rascunho || travado}
+                          readOnly={!rascunho}
+                        />
+                        {rascunho && <span className="text-[11px] text-suave">quantidade que o anúncio nasce com</span>}
+                      </div>
                     </div>
                   </div>
                 </>
