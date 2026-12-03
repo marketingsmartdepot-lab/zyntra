@@ -256,6 +256,17 @@ function Icone({ frente }: { frente: Frente }) {
       </svg>
     );
   }
+  if (frente === "estoque") {
+    // Porta-pallet: duas colunas, duas prateleiras e caixas nelas.
+    return (
+      <svg {...comum}>
+        <path d="M3 3v18M21 3v18" />
+        <path d="M3 12h18M3 21h18" />
+        <path d="M6 12V8h5v4M13 12V6h5v6" />
+        <path d="M6 21v-5h5v5M13 21v-4h5v4" />
+      </svg>
+    );
+  }
   return (
     <svg {...comum}>
       <path d="M9 7V4h6v3" />
