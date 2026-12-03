@@ -53,7 +53,7 @@ export function Grade({
   podeMexer: boolean;
 }) {
   const router = useRouter();
-  const base = `/integracao/importacao/${contaId}`;
+  const base = `/integracao/conta/${contaId}`;
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [ocultas, setOcultas] = useState<Set<Coluna>>(new Set());
   const [menuColunas, setMenuColunas] = useState(false);
@@ -70,7 +70,7 @@ export function Grade({
 
   const href = (m: Record<string, string | number | undefined>) => {
     const p = new URLSearchParams();
-    const v = { busca, status, pagina: String(pagina), ...m };
+    const v = { aba: "importacao", busca, status, pagina: String(pagina), ...m };
     for (const [k, x] of Object.entries(v)) if (x && !(k === "pagina" && x === "1")) p.set(k, String(x));
     const q = p.toString();
     return q ? `${base}?${q}` : base;
@@ -122,8 +122,8 @@ export function Grade({
         <button type="button" className={ACAO} disabled={!podeMexer || !marcados.size || trabalhando} onClick={reimportarMarcados} title="Lê de novo no ML só os anúncios marcados">
           + Reimportar
         </button>
-        <a className={ACAO} href={`${base}/exportar`}>⤓ Exportar Excel</a>
-        <Link className={ACAO} href={base}>× Limpar Filtros</Link>
+        <a className={ACAO} href={`/integracao/importacao/${contaId}/exportar`}>⤓ Exportar Excel</a>
+        <Link className={ACAO} href={`${base}?aba=importacao`}>× Limpar Filtros</Link>
         <span className="ml-auto flex items-center gap-4">
           <span className="relative">
             <button type="button" className={ACAO} onClick={() => setMenuColunas(!menuColunas)}>Colunas ▾</button>
@@ -149,6 +149,7 @@ export function Grade({
             )}
           </span>
           <form action={base} className="flex">
+            <input type="hidden" name="aba" value="importacao" />
             {status && <input type="hidden" name="status" value={status} />}
             <input
               name="busca"

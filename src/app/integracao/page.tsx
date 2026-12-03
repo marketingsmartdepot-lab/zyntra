@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Casca } from "@/components/casca";
 import { Barra, Indicador } from "@/components/barra";
 import { criarClienteServidor } from "@/lib/supabase/server";
-import { Contas } from "./contas";
+import { ListaIntegracoes } from "./lista-integracoes";
 import { AplicacaoMl } from "./ml-aplicacao";
 import { Impressoras } from "./impressoras";
 import { Estoque } from "./estoque";
@@ -14,7 +14,7 @@ import { Equipe } from "./equipe";
 export const metadata = { title: "Integração — ZYNTRA" };
 
 const ABAS = [
-  { chave: "contas", rotulo: "Conexão das contas" },
+  { chave: "contas", rotulo: "Integrações" },
   { chave: "impressoras", rotulo: "Estações e impressoras" },
   { chave: "estoque", rotulo: "Estoque" },
   { chave: "cadastros", rotulo: "Cadastros" },
@@ -105,7 +105,7 @@ export default async function PaginaIntegracao({
           {
             chave: "contas",
             href: "/integracao?aba=contas",
-            rotulo: "Conexão das contas",
+            rotulo: "Integrações",
             contagem: contas ?? 0,
             ativa: aba === "contas",
           },
@@ -159,7 +159,7 @@ export default async function PaginaIntegracao({
         explicacao={
           <>
             {aba === "contas" &&
-              "Quem fatura e de quem é o estoque são coisas separadas. Aqui isso fica explícito."}
+              "Uma linha por conta. Clique na conta para ver os detalhes e a importação de anúncios."}
             {aba === "impressoras" &&
               "A impressora é alcançada por um agente na máquina da bancada. Navegador não fala com USB."}
             {aba === "estoque" &&
@@ -175,8 +175,15 @@ export default async function PaginaIntegracao({
       <div className="flex flex-1 flex-col bg-superficie">
         {aba === "contas" && (
           <>
-            <AplicacaoMl origem={origem} />
-            <Contas falha={falha} ml={ml} />
+            <ListaIntegracoes falha={falha} ml={ml} busca={busca} />
+            {/* O aplicativo do ML se cadastra uma vez: fica fechado, embaixo. */}
+            <details className="mx-5 my-4 rounded-[9px] border border-linha" open={ml === "erro" || ml?.startsWith("app_")}>
+              <summary className="cursor-pointer px-4 py-[10px] text-[12.5px]">
+                <b className="font-semibold">Aplicativo do Mercado Livre</b>
+                <span className="text-suave"> — um só para todas as contas; o + Adicionar usa ele para conectar a próxima. Clique para ver ou trocar as credenciais.</span>
+              </summary>
+              <AplicacaoMl origem={origem} />
+            </details>
           </>
         )}
         {aba === "impressoras" && <Impressoras />}

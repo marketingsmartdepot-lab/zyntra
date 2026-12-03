@@ -394,7 +394,7 @@ function ChaveDaBaixa({
   );
 }
 
-function Resultado({ resultado }: { resultado: string }) {
+export function Resultado({ resultado }: { resultado: string }) {
   const bom = [
     "baixa_ligada",
     "baixa_desligada",
@@ -505,7 +505,7 @@ function Selo({ tom, children }: { tom: Tom; children: React.ReactNode }) {
  * traduzida para o que a pessoa tem de fazer. "Deu erro" não ajuda ninguém às
  * seis da tarde com o galpão esperando.
  */
-function ResultadoMl({ ml }: { ml: string }) {
+export function ResultadoMl({ ml }: { ml: string }) {
   const bons: Record<string, string> = {
     ok: "Conta conectada.",
     app_salvo: "Credenciais do aplicativo guardadas.",
