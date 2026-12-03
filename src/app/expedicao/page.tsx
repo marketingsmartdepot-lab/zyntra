@@ -105,15 +105,22 @@ export default async function PaginaExpedicao({
   // "listas" não é etapa: a consulta de pacotes continua olhando Separar.
   const etapaAtiva: Etapa = vista === "listas" ? "separar" : vista;
 
-  // Contagem por etapa numa consulta só, em vez de uma por aba. Enviado entra
-  // na conta: a aba existe para mostrar o que já saiu, e excluir seria contar
-  // zero numa aba cheia.
-  const { data: contagens } = await supabase.from("pacotes").select("etapa");
+  // Uma contagem por aba, feita no banco. Antes era uma consulta só trazendo a
+  // etapa de todos os pacotes e somando aqui — mas a API devolve no máximo
+  // 1.000 linhas, e com 1.500 pacotes (quase todos Entregue) Aberto chegava a
+  // aparecer zero com 37 pedidos dentro.
+  const etapasContadas = [...ABAS_EXPEDICAO.map((a) => a.etapa), "retido" as const];
+  const contagens = await Promise.all(
+    etapasContadas.map((etapa) =>
+      supabase
+        .from("pacotes")
+        .select("id", { count: "exact", head: true })
+        .eq("etapa", etapa),
+    ),
+  );
 
   const porEtapa = new Map<string, number>();
-  for (const linha of contagens ?? []) {
-    porEtapa.set(linha.etapa, (porEtapa.get(linha.etapa) ?? 0) + 1);
-  }
+  etapasContadas.forEach((etapa, i) => porEtapa.set(etapa, contagens[i].count ?? 0));
 
   // Lista não tem mais "aberta": ela nasce emitida e os pedidos já andaram.
   // O número que interessa na aba é quantas saíram hoje.
