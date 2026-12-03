@@ -110,13 +110,17 @@ export default async function PaginaExpedicao({
   // 1.000 linhas, e com 1.500 pacotes (quase todos Entregue) Aberto chegava a
   // aparecer zero com 37 pedidos dentro.
   const etapasContadas = [...ABAS_EXPEDICAO.map((a) => a.etapa), "retido" as const];
+  // Entregue conta só os últimos 30 dias — a mesma janela da lista. Sem isso o
+  // número da aba cresce para sempre e deixa de dizer alguma coisa.
+  const trintaDiasAtras = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const contagens = await Promise.all(
-    etapasContadas.map((etapa) =>
-      supabase
+    etapasContadas.map((etapa) => {
+      const q = supabase
         .from("pacotes")
         .select("id", { count: "exact", head: true })
-        .eq("etapa", etapa),
-    ),
+        .eq("etapa", etapa);
+      return etapa === "entregue" ? q.gte("etapa_desde", trintaDiasAtras) : q;
+    }),
   );
 
   const porEtapa = new Map<string, number>();
@@ -186,7 +190,9 @@ export default async function PaginaExpedicao({
           .from("pacotes")
           .select(SELECAO)
           .in("id", ids)
-          .order("etapa_desde", { ascending: true });
+          // Entregue é histórico: o mais recente primeiro. As outras abas são
+          // fila de trabalho e seguem do mais antigo para o mais novo.
+          .order("etapa_desde", { ascending: etapaAtiva !== "entregue" });
 
   // Os valores que o filtro oferece são os que existem nesta etapa. Oferecer
   // uma conta sem nenhum pedido aqui é dar uma opção que não muda nada.
@@ -388,7 +394,7 @@ function Explicacao({ vista }: { vista: Vista }) {
     enviado:
       "Saiu do galpão e ainda não chegou no cliente. Caixa parada aqui há dias é caixa que o canal não movimentou — vale olhar.",
     entregue:
-      "O canal diz que chegou no cliente. Histórico: ninguém trabalha nesta aba.",
+      "O canal diz que chegou no cliente. Últimos 30 dias, do mais recente para o mais antigo — ninguém trabalha nesta aba.",
     retido:
       "Fora da esteira: cancelamento, endereço trocado, modalidade alterada pelo canal.",
   };
@@ -461,9 +467,9 @@ function vazioDaEtapa(etapa: Etapa, temConta: boolean) {
 
   if (etapa === "entregue") {
     return {
-      titulo: "Nada entregue ainda",
+      titulo: "Nada entregue nos últimos 30 dias",
       texto:
-        "As caixas chegam aqui sozinhas, quando o Mercado Livre avisa que foram entregues.",
+        "Os pedidos chegam aqui sozinhos, quando o Mercado Livre avisa que foram entregues. A aba mostra os últimos 30 dias.",
     };
   }
 
