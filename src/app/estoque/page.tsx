@@ -34,6 +34,7 @@ export default async function PaginaEstoque({
     aba?: string;
     busca?: string;
     sku?: string;
+    pagina?: string;
     falha?: string;
     fechada?: string;
   }>;
@@ -139,7 +140,7 @@ export default async function PaginaEstoque({
         ) : aba === "movimentos" ? (
           <Movimentos />
         ) : (
-          <Saldo busca={p.busca} sku={p.sku} />
+          <Saldo busca={p.busca} sku={p.sku} pagina={p.pagina} />
         )}
       </div>
     </Casca>

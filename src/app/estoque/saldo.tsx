@@ -1,6 +1,14 @@
 import Link from "next/link";
 import { criarClienteServidor } from "@/lib/supabase/server";
 
+/**
+ * Sessenta por página, igual ao Catálogo.
+ *
+ * Duas listas do mesmo sistema com tamanhos de página diferentes fazem a
+ * pessoa recontar a cada tela para saber onde está.
+ */
+const POR_PAGINA = 60;
+
 type LinhaSaldo = {
   sku_id: string;
   codigo: string;
@@ -24,19 +32,26 @@ type LinhaSaldo = {
 export async function Saldo({
   busca,
   sku,
+  pagina,
 }: {
   busca?: string;
   sku?: string;
+  pagina?: string;
 }) {
   const supabase = await criarClienteServidor();
   const termo = (busca ?? "").trim();
+  const n = Math.max(Number(pagina ?? 1) || 1, 1);
 
   let consulta = supabase
     .from("estoque_saldos")
-    .select("sku_id, codigo, descricao, em_estoque, movimentos, ultimo_movimento, posicoes")
+    .select(
+      "sku_id, codigo, descricao, em_estoque, movimentos, ultimo_movimento, posicoes",
+      { count: "exact" },
+    )
+    // Quem tem peça primeiro: a pergunta do dia é sobre o que existe, e 1.494
+    // SKUs em ordem alfabética começariam com várias páginas de zero.
     .order("em_estoque", { ascending: false })
-    .order("codigo")
-    .limit(120);
+    .order("codigo");
 
   if (termo) {
     // Código de barras exige ir pelos SKUs que o têm: a view não o carrega,
@@ -53,8 +68,27 @@ export async function Saldo({
       : consulta.or(`codigo.ilike.%${termo}%,descricao.ilike.%${termo}%`);
   }
 
-  const { data } = await consulta;
+  const { data, count } = await consulta.range(
+    (n - 1) * POR_PAGINA,
+    n * POR_PAGINA - 1,
+  );
+
   const linhas = (data ?? []) as LinhaSaldo[];
+  const total = count ?? linhas.length;
+  const ultima = n * POR_PAGINA >= total;
+
+  const href = (mudanca: Record<string, string | undefined>) => {
+    const q = new URLSearchParams();
+    const base: Record<string, string | undefined> = {
+      busca: termo || undefined,
+      sku: sku || undefined,
+      pagina: undefined,
+      ...mudanca,
+    };
+    for (const [k, v] of Object.entries(base)) if (v) q.set(k, v);
+    const s = q.toString();
+    return s ? `/estoque?${s}` : "/estoque";
+  };
 
   return (
     <div className="flex flex-1 flex-col">
@@ -77,8 +111,8 @@ export async function Saldo({
             limpar
           </Link>
         )}
-        <span className="ml-auto text-[12px] text-suave">
-          {linhas.length === 120 ? "120 primeiros" : `${linhas.length} SKUs`}
+        <span className="ml-auto text-[12px] tabular-nums text-suave">
+          {total.toLocaleString("pt-BR")} {total === 1 ? "SKU" : "SKUs"}
         </span>
       </form>
 
@@ -102,7 +136,7 @@ export async function Saldo({
               <tr key={l.sku_id} className="hover:bg-fundo">
                 <Cel>
                   <Link
-                    href={`/estoque?sku=${l.sku_id}${termo ? `&busca=${encodeURIComponent(termo)}` : ""}`}
+                    href={href({ sku: l.sku_id, pagina: String(n) })}
                     className="font-mono text-[12.5px] font-medium text-tinta underline decoration-linha underline-offset-[3px] hover:decoration-tinta"
                   >
                     {l.codigo}
@@ -163,6 +197,31 @@ export async function Saldo({
           </tbody>
         </table>
       </div>
+
+      {total > POR_PAGINA && (
+        <div className="flex flex-wrap items-center gap-4 border-t border-linha bg-fundo px-5 py-3 text-[12.5px]">
+          {n > 1 ? (
+            <Link href={href({ pagina: String(n - 1) })} className="font-semibold text-tinta">
+              ← anteriores
+            </Link>
+          ) : (
+            <span className="text-linha">← anteriores</span>
+          )}
+
+          <span className="tabular-nums text-suave">
+            {(n - 1) * POR_PAGINA + 1}–{Math.min(n * POR_PAGINA, total)} de{" "}
+            {total.toLocaleString("pt-BR")}
+          </span>
+
+          {!ultima ? (
+            <Link href={href({ pagina: String(n + 1) })} className="font-semibold text-tinta">
+              próximos →
+            </Link>
+          ) : (
+            <span className="text-linha">próximos →</span>
+          )}
+        </div>
+      )}
 
       {linhas.length === 0 && (
         <div className="flex flex-1 items-center justify-center px-6 py-16">
