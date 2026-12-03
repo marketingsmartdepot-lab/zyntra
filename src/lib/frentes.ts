@@ -23,8 +23,8 @@ export const FRENTES: {
 }[] = [
   { chave: "painel", rotulo: "Painel", href: "/painel", permissao: "ver_painel" },
   { chave: "expedicao", rotulo: "Expedição", href: "/expedicao", permissao: "ver_expedicao" },
-  { chave: "estoque", rotulo: "Estoque", href: "/estoque", permissao: "ver_estoque" },
   { chave: "logistica", rotulo: "Logística", href: "/logistica", permissao: "ver_logistica" },
   { chave: "catalogo", rotulo: "Catálogo", href: "/catalogo", permissao: "ver_catalogo" },
+  { chave: "estoque", rotulo: "Estoque", href: "/estoque", permissao: "ver_estoque" },
   { chave: "integracao", rotulo: "Integração", href: "/integracao", permissao: "ver_integracao" },
 ];
